@@ -40,7 +40,8 @@ class DownloadOptionsTest {
         val formats = listOf(
             video("https://x/1080.mp4", height = 1080),
             video("https://x/720.webm", mime = "video/webm", height = 720),
-            video("https://x/720.mp4", height = 720, bitrate = 2_000_000L),
+            video("https://x/720-low.mp4", height = 720, bitrate = 1_000_000L, contentLength = 8_000_000L),
+            video("https://x/720-high.mp4", height = 720, bitrate = 2_000_000L, contentLength = 12_000_000L),
             video("https://x/360.mp4", height = 360),
         )
 
@@ -51,7 +52,7 @@ class DownloadOptionsTest {
         assertTrue(rows.all { it.audioUrl == audioTrack.url })
         assertTrue(rows.all { it.ext == "mp4" })
         assertEquals(11_000_000L, rows.first().sizeBytes)
-        assertEquals(2_000_000L, rows[1].videoBytes)
+        assertEquals("the higher-bitrate 720p stream is the one offered", 12_000_000L, rows[1].videoBytes)
     }
 
     @Test
