@@ -34,7 +34,6 @@ struct PendingTvWatch {
     created_secs: u64,
 }
 
-#[derive(uniffi::Object)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WatchPrepMode {
     Pot,
@@ -42,6 +41,7 @@ enum WatchPrepMode {
     Safari,
 }
 
+#[derive(uniffi::Object)]
 pub struct YtAndroidClient {
     http: reqwest::Client,
     data_dir: PathBuf,
