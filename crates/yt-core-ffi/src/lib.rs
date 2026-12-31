@@ -35,6 +35,13 @@ struct PendingTvWatch {
 }
 
 #[derive(uniffi::Object)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WatchPrepMode {
+    Pot,
+    Tv,
+    Safari,
+}
+
 pub struct YtAndroidClient {
     http: reqwest::Client,
     data_dir: PathBuf,
@@ -1044,7 +1051,18 @@ impl YtAndroidClient {
         video_id: String,
         cached_player_id: Option<String>,
     ) -> Result<AndroidTvWatchPrep, YtError> {
-        self.prepare_solved_watch(video_id, None, cached_player_id)
+        self.prepare_solved_watch(video_id, None, cached_player_id, WatchPrepMode::Tv)
+            .await
+    }
+
+    /// Safari-shaped WEB request: the client YouTube still answers with HLS formats that need no
+    /// proof-of-origin token. Used as the fallback when minting a token fails.
+    pub async fn prepare_safari_watch(
+        &self,
+        video_id: String,
+        cached_player_id: Option<String>,
+    ) -> Result<AndroidTvWatchPrep, YtError> {
+        self.prepare_solved_watch(video_id, None, cached_player_id, WatchPrepMode::Safari)
             .await
     }
 
@@ -1059,6 +1077,7 @@ impl YtAndroidClient {
             video_id,
             Some((player_pot, stream_pot)),
             cached_player_id,
+            WatchPrepMode::Pot,
         )
         .await
     }
@@ -1453,6 +1472,7 @@ impl YtAndroidClient {
         video_id: String,
         web_pot: Option<(String, String)>,
         cached_player_id: Option<String>,
+        mode: WatchPrepMode,
     ) -> Result<AndroidTvWatchPrep, YtError> {
         let (cfg, session) = self.ensure_config().await;
         let yt_http = yt_core::proxy::youtube_player_client(&self.http);
@@ -1504,6 +1524,34 @@ impl YtAndroidClient {
                     "InnerTube (WEB+BotGuard)".to_owned(),
                     innertube::VISIONOS_UA.to_owned(),
                     Some(stream_pot).filter(|s| !s.is_empty()),
+                )
+            } else if mode == WatchPrepMode::Safari {
+                let vd = cfg.visitor_data.as_deref().unwrap_or("");
+                let next_fut = innertube::post_web(
+                    &self.http,
+                    "next",
+                    serde_json::json!({ "videoId": video_id }),
+                    &cfg,
+                    session.as_ref(),
+                );
+                let player_fut = innertube::player_web_with_ua(
+                    &yt_http,
+                    &video_id,
+                    &cfg,
+                    session.as_ref(),
+                    vd,
+                    sts,
+                    None,
+                    innertube::WEB_SAFARI_UA,
+                );
+                let (next_res, player_res) = tokio::join!(next_fut, player_fut);
+                let pjson = player_res?;
+                (
+                    pjson,
+                    next_res.ok(),
+                    "InnerTube (WEB_SAFARI)".to_owned(),
+                    innertube::WEB_SAFARI_UA.to_owned(),
+                    None,
                 )
             } else {
                 let tv_bearer = {

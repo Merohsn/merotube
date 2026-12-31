@@ -751,17 +751,25 @@ class YtRepository(context: Context) {
         var primaryErr: Exception? = null
         var lastFallbackErr: Exception? = null
         var sdFallback: AndroidWatchData? = null
+        var primaryHadNoStreams = false
         if (!forceFallback) {
             for (attempt in 0..1) {
                 try {
                     val primary = client.fetchWatch(videoId)
                     val hasAudio = !primary.audioUrl.isNullOrBlank() || primary.audioTracks.isNotEmpty()
+                    val hasStreams = primary.videoFormats.isNotEmpty() ||
+                        !primary.hlsUrl.isNullOrBlank() ||
+                        hasAudio ||
+                        primary.isLive
                     val maxQ = primary.videoFormats.maxOfOrNull { it.qualityClass } ?: 0u
                     val isSdCapped = !primary.isLive && primary.videoFormats.isNotEmpty() && maxQ <= 360u &&
                         getPreferredMaxQuality() > 360
-                    if (!isSdCapped || (!allowWebViewPoToken && hasAudio)) {
+                    if (hasStreams && (!isSdCapped || (!allowWebViewPoToken && hasAudio))) {
                         return@withContext primary
                     }
+                    // A response with no streams at all is not an answer: it means this client was
+                    // refused, so go and mint a token for this video and ask again.
+                    if (!hasStreams) primaryHadNoStreams = true
                     sdFallback = primary
                     break
                 } catch (e: Exception) {
@@ -798,6 +806,7 @@ class YtRepository(context: Context) {
         val msg = primaryErr?.message.orEmpty()
         val needsPoToken = forceFallback ||
             sdFallback != null ||
+            primaryHadNoStreams ||
             msg.contains("LOGIN_REQUIRED", ignoreCase = true) ||
             msg.contains("Sign in to confirm", ignoreCase = true) ||
             msg.contains("bot", ignoreCase = true) ||
@@ -838,6 +847,16 @@ class YtRepository(context: Context) {
                 }
             }
         }
+
+        // No-token fallback: the Safari-shaped WEB client is still answered with HLS formats
+        // that need no proof-of-origin token. The sheet and the player both land here.
+        runCatching { fetchWatchViaSafariFallback(videoId) }
+            .onFailure {
+                lastFallbackErr = it as? Exception ?: Exception(it.message)
+                appendAppLog("WARN", "Fallback", "WEB_SAFARI fallback failed for $videoId: ${it.message}")
+            }
+            .getOrNull()
+            ?.let { return@withContext it }
 
         if (!tvLinked) {
             val tvResult = runCatching { fetchWatchViaTvFallback(videoId) }
@@ -904,6 +923,13 @@ class YtRepository(context: Context) {
             streamPot,
             tvJscSolver.cachedPlayerId(),
         )
+        prep.readyWatch?.let { return it }
+        val (nMap, sigMap) = tvJscSolver.solve(prep)
+        return client.finalizeTvWatch(prep.challengeId, nMap, sigMap)
+    }
+
+    private suspend fun fetchWatchViaSafariFallback(videoId: String): AndroidWatchData {
+        val prep = client.prepareSafariWatch(videoId, tvJscSolver.cachedPlayerId())
         prep.readyWatch?.let { return it }
         val (nMap, sigMap) = tvJscSolver.solve(prep)
         return client.finalizeTvWatch(prep.challengeId, nMap, sigMap)
