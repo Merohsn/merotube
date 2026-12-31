@@ -724,6 +724,45 @@ class YtRepository(context: Context) {
             client.fetchSubscribedChannels()
         }
 
+    /**
+     * Turns one imported line (a channel URL, an @handle or a bare ID) into a channel the app can
+     * show: it resolves the ID if needed, then reads the channel's own name and avatar.
+     */
+    suspend fun resolveImportedChannel(entry: SubscriptionImport.Entry): LocalChannel? =
+        withContext(Dispatchers.IO) {
+            val id = entry.channelId ?: resolveChannelIdFromProfile(entry) ?: return@withContext null
+            // A page that cannot be read still leaves a usable row: the id is enough to open the
+            // channel, and the name from his file is better than nothing.
+            val page = runCatching { fetchChannel(id) }.getOrNull()
+            LocalChannel(
+                id = page?.info?.id?.ifBlank { id } ?: id,
+                title = page?.info?.name?.takeIf { it.isNotBlank() } ?: entry.title ?: id,
+                avatarUrl = page?.info?.avatarUrl,
+                handle = page?.info?.handle.orEmpty(),
+            )
+        }
+
+    private suspend fun resolveChannelIdFromProfile(entry: SubscriptionImport.Entry): String? =
+        withContext(Dispatchers.IO) {
+            val url = SubscriptionImport.profileUrl(entry) ?: return@withContext null
+            val request = okhttp3.Request.Builder()
+                .url(url)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " +
+                        "(KHTML, like Gecko) Version/15.5 Safari/605.1.15,gzip(gfe)",
+                )
+                .build()
+            val html = runCatching {
+                AppNetwork.sharedOkHttp.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@runCatching null
+                    response.body?.string()
+                }
+            }.getOrNull() ?: return@withContext null
+            Regex("\"externalId\":\"(UC[0-9A-Za-z_-]{22})\"").find(html)?.groupValues?.get(1)
+                ?: Regex("\"channelId\":\"(UC[0-9A-Za-z_-]{22})\"").find(html)?.groupValues?.get(1)
+        }
+
     suspend fun fetchChannel(
         channelId: String,
         params: String? = null,
