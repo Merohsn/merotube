@@ -1430,7 +1430,7 @@ private fun YouSettingsModalSheet(
                         SettingsCategoryRow(
                             icon = Icons.Outlined.Info,
                             title = "About",
-                            subtitle = "YT-Rust Android v${BuildConfig.VERSION_NAME} · Check for updates",
+                            subtitle = "MeroTube v${BuildConfig.VERSION_NAME} · Check for updates",
                             onClick = { section = "about" },
                         )
                     }

@@ -74,27 +74,14 @@ enum class BottomTab(
 @Composable
 fun YouTubeBrandWordmark(modifier: Modifier = Modifier) {
     val colors = YtTheme.colors
-    Row(
+    Text(
+        text = "MeroTube",
+        color = colors.textPrimary,
+        fontSize = 21.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.6).sp,
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.ic_ytrust_logo),
-            contentDescription = "YT-Rust logo",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .width(32.dp)
-                .height(23.dp),
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = "YT-Rust",
-            color = colors.textPrimary,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.7).sp,
-        )
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
