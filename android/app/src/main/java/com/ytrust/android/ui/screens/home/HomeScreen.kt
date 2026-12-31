@@ -1,5 +1,8 @@
 package com.ytrust.android.ui.screens.home
 
+import com.ytrust.android.data.MyChannelsFeed
+import com.ytrust.android.data.LocalSubscriptions
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,9 +83,73 @@ data class HomeUiState(
     val error: String? = null,
 )
 
-class HomeViewModel(private val repository: YtRepository) : ViewModel() {
+data class MyChannelsState(
+    val items: List<AndroidVideoItem> = emptyList(),
+    val hasChannels: Boolean = false,
+    val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val error: String? = null,
+)
+
+class HomeViewModel(
+    private val repository: YtRepository,
+    private val appContext: Context,
+) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    private val _myChannels = MutableStateFlow(MyChannelsState())
+    val myChannels: StateFlow<MyChannelsState> = _myChannels.asStateFlow()
+
+    /** "mine" shows his imported channels' uploads, "youtube" YouTube's own feed. */
+    private val _source = MutableStateFlow("youtube")
+    val source: StateFlow<String> = _source.asStateFlow()
+
+    fun setSource(value: String) {
+        _source.value = value
+        if (value == "mine" && _myChannels.value.items.isEmpty() && !_myChannels.value.isLoading) {
+            refreshMyChannels()
+        }
+    }
+
+    fun refreshMyChannels() {
+        val channels = LocalSubscriptions.load(appContext)
+        _myChannels.update {
+            it.copy(
+                hasChannels = channels.isNotEmpty(),
+                isLoading = it.items.isEmpty(),
+                isRefreshing = it.items.isNotEmpty(),
+                error = null,
+            )
+        }
+        viewModelScope.launch {
+            val cached = MyChannelsFeed.cached(appContext)
+            if (cached.isNotEmpty() && _myChannels.value.items.isEmpty()) {
+                _myChannels.update { it.copy(items = cached.map(MyChannelsFeed::toItem)) }
+            }
+            val entries = runCatching { MyChannelsFeed.refresh(appContext, channels) }
+            _myChannels.update { current ->
+                entries.fold(
+                    onSuccess = { list ->
+                        current.copy(
+                            items = list.map(MyChannelsFeed::toItem),
+                            hasChannels = channels.isNotEmpty(),
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = null,
+                        )
+                    },
+                    onFailure = { error ->
+                        current.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = error.message ?: "Could not read your channels",
+                        )
+                    },
+                )
+            }
+        }
+    }
 
     private val recentlyShownVideoIds = LinkedHashSet<String>()
     private val recentlyShownShortIds = LinkedHashSet<String>()
@@ -107,6 +174,23 @@ class HomeViewModel(private val repository: YtRepository) : ViewModel() {
 
     init {
         loadHome(isRefresh = false)
+        val imported = runCatching { LocalSubscriptions.load(appContext) }.getOrDefault(emptyList())
+        if (imported.isNotEmpty()) {
+            val cached = MyChannelsFeed.cached(appContext)
+            _myChannels.value = MyChannelsState(
+                items = cached.map(MyChannelsFeed::toItem),
+                hasChannels = true,
+            )
+            viewModelScope.launch {
+                // His own channels lead when he is signed out; signed in, YouTube's feed keeps the
+                // first screen and the chip is there to switch.
+                val signedIn = runCatching { repository.isSignedIn() }.getOrDefault(false)
+                if (!signedIn) {
+                    _source.value = "mine"
+                    if (cached.isEmpty()) refreshMyChannels()
+                }
+            }
+        }
     }
 
     fun refresh() {
@@ -320,11 +404,11 @@ class HomeViewModel(private val repository: YtRepository) : ViewModel() {
     }
 
     companion object {
-        fun factory(repository: YtRepository): ViewModelProvider.Factory =
+        fun factory(repository: YtRepository, context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    HomeViewModel(repository) as T
+                    HomeViewModel(repository, context.applicationContext) as T
             }
     }
 }
@@ -341,6 +425,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val myState by viewModel.myChannels.collectAsState()
+    val source by viewModel.source.collectAsState()
     val colors = YtTheme.colors
     val config = LocalConfiguration.current
     val columns = when {
@@ -364,6 +450,20 @@ fun HomeScreen(
         }
     }
 
+    if (source == "mine") {
+        MyChannelsHome(
+            state = myState,
+            onRefresh = { viewModel.refreshMyChannels() },
+            onSwitchToYoutube = { viewModel.setSource("youtube") },
+            onVideoClick = onVideoClick,
+            onChannelClick = onChannelClick,
+            onMoreClick = onMoreClick,
+            bottomContentPadding = bottomContentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
     PullToRefreshBox(
         isRefreshing = state.isRefreshing,
         onRefresh = { viewModel.refresh() },
@@ -382,6 +482,20 @@ fun HomeScreen(
                 bottom = bottomContentPadding + 16.dp,
             ),
         ) {
+            if (myState.hasChannels) {
+                item(key = "home_source_chips", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeSourceChip("My channels", selected = false) { viewModel.setSource("mine") }
+                        HomeSourceChip("Home", selected = true) {}
+                    }
+                }
+            }
+
             // Category filter chips with leading Compass/Explore chip (matches official YouTube Android)
             val exploreLeading: @Composable () -> Unit = {
                 Box(
@@ -671,6 +785,111 @@ fun TrendingScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun HomeSourceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = YtTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) colors.chipSelectedBg else colors.chipUnselectedBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.chipSelectedText else colors.chipUnselectedText,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun MyChannelsHome(
+    state: MyChannelsState,
+    onRefresh: () -> Unit,
+    onSwitchToYoutube: () -> Unit,
+    onVideoClick: (AndroidVideoItem) -> Unit,
+    onChannelClick: (String) -> Unit,
+    onMoreClick: (AndroidVideoItem) -> Unit,
+    bottomContentPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val colors = YtTheme.colors
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = onRefresh,
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(1),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
+        ) {
+            item(key = "mine_source_chips") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HomeSourceChip("My channels", selected = true) {}
+                    HomeSourceChip("Home", selected = false) { onSwitchToYoutube() }
+                }
+            }
+
+            if (state.isLoading && state.items.isEmpty()) {
+                item(key = "mine_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = colors.ytRed, strokeWidth = 2.dp)
+                    }
+                }
+            }
+
+            if (!state.isLoading && state.items.isEmpty()) {
+                item(key = "mine_empty") {
+                    Column(modifier = Modifier.padding(24.dp)) {
+                        Text(
+                            text = if (state.hasChannels) {
+                                "No uploads came back yet. Pull down to try again."
+                            } else {
+                                "No imported channels yet. Import your list in the Subscriptions tab."
+                            },
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                        )
+                        if (state.error != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = state.error,
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(state.items, key = { "mine_${it.id}" }) { video ->
+                FullBleedVideoCard(
+                    video = video,
+                    onClick = { onVideoClick(video) },
+                    onChannelClick = video.channelId?.let { id -> { onChannelClick(id) } },
+                    onMoreClick = { onMoreClick(video) },
+                )
             }
         }
     }

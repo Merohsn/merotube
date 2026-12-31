@@ -177,7 +177,7 @@ fun YtRustRoot(
         }
     }
 
-    val homeVm: HomeViewModel = viewModel(viewModelStoreOwner = accountOwner, factory = HomeViewModel.factory(repository))
+    val homeVm: HomeViewModel = viewModel(viewModelStoreOwner = accountOwner, factory = HomeViewModel.factory(repository, appContext))
     val shortsVm: ShortsViewModel = viewModel(viewModelStoreOwner = accountOwner, factory = ShortsViewModel.factory(repository))
     val searchVm: SearchViewModel = viewModel(viewModelStoreOwner = accountOwner, factory = SearchViewModel.factory(repository))
     val appContext = LocalContext.current.applicationContext
