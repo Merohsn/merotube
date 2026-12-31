@@ -36,6 +36,20 @@ class NewVideoSettings(context: Context) {
             prefs.edit().putInt(KEY_INTERVAL, value.coerceIn(MIN_INTERVAL, MAX_INTERVAL)).apply()
         }
 
+    /** Skip a check while the phone is on mobile data. */
+    var wifiOnly: Boolean
+        get() = prefs.getBoolean(KEY_WIFI_ONLY, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_WIFI_ONLY, value).apply()
+        }
+
+    /** Hold the check back while Do Not Disturb is on. */
+    var pauseInDnd: Boolean
+        get() = prefs.getBoolean(KEY_PAUSE_DND, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_PAUSE_DND, value).apply()
+        }
+
     /** Where the rotating sweep stopped, so a run checks a window rather than all of them. */
     var cursor: Int
         get() = prefs.getInt(KEY_CURSOR, 0)
@@ -113,13 +127,15 @@ class NewVideoSettings(context: Context) {
         /** WorkManager will not run a periodic check faster than every 15 minutes. */
         const val MIN_INTERVAL = 15
         const val MAX_INTERVAL = 1440
-        const val DEFAULT_INTERVAL = 60
+        const val DEFAULT_INTERVAL = 30
 
         val INTERVALS = listOf(15, 30, 60, 180, 360, 720, 1440)
 
         private const val KEY_ENABLED = "enabled"
         private const val KEY_INTERVAL = "interval_minutes"
         private const val KEY_CURSOR = "cursor"
+        private const val KEY_WIFI_ONLY = "wifi_only"
+        private const val KEY_PAUSE_DND = "pause_in_dnd"
         private const val KEY_LAST_SEEN = "last_seen"
         private const val KEY_NOTIFIED = "notified"
         private const val KEY_PENDING = "pending"

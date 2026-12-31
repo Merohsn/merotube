@@ -23,8 +23,11 @@ import androidx.work.WorkerParameters
 import com.ytrust.android.MainActivity
 import com.ytrust.android.R
 import com.ytrust.android.YtRustApp
+import com.ytrust.android.data.AppNetwork
 import com.ytrust.android.data.LocalChannel
 import com.ytrust.android.data.LocalSubscriptions
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -51,15 +54,17 @@ class NewVideoWorker(
         val context = applicationContext
         val settings = NewVideoSettings(context)
         if (!settings.enabled) return Result.success()
-        val app = context as? YtRustApp ?: return Result.success()
+        if (context !is YtRustApp) return Result.success()
         val channels = LocalSubscriptions.load(context)
         if (channels.isEmpty()) return Result.success()
 
-        collectNewVideos(app, settings, channels)
+        if (settings.wifiOnly && isMetered(context)) return Result.success()
+
+        collectNewVideos(settings, channels)
 
         // Nothing is shown while Do Not Disturb is on or notifications are off. The queue is kept
         // as it is, so those videos arrive on the next run that is allowed to speak.
-        if (!mayPost(context)) return Result.success()
+        if (!mayPost(context, settings)) return Result.success()
 
         val queue = settings.pending()
         if (queue.isEmpty()) return Result.success()
@@ -71,13 +76,11 @@ class NewVideoWorker(
     }
 
     private suspend fun collectNewVideos(
-        app: YtRustApp,
         settings: NewVideoSettings,
         channels: List<LocalChannel>,
     ) {
-        val (indices, nextCursor) = NewVideoScan.window(channels.size, settings.cursor, CHECK_BATCH)
-        settings.cursor = nextCursor
-        val window = indices.map { channels[it] }
+        // The feed is a few kilobytes, so every channel is asked on every check.
+        val window = channels
 
         val known = settings.notifiedIds()
         val queue = settings.pending()
@@ -89,18 +92,17 @@ class NewVideoWorker(
             window.map { channel ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
-                        delay(120L)
-                        val page = runCatching { app.repository.fetchChannel(channel.id) }.getOrNull()
-                        channel to page
+                        delay(60L)
+                        channel to runCatching { fetchFeed(channel.id) }.getOrNull()
                     }
                 }
             }.awaitAll()
         }
 
-        for ((channel, page) in results) {
-            val items = page?.feed?.items.orEmpty().filter { it.id.isNotBlank() }
+        for ((channel, feed) in results) {
+            val items = feed.orEmpty().filter { it.id.isNotBlank() }
             val newest = items.firstOrNull()?.id ?: continue
-            val channelName = page?.info?.name?.takeIf { it.isNotBlank() } ?: channel.title
+            val channelName = channel.title
             val lastSeen = settings.lastSeenId(channel.id)
             if (lastSeen == null) {
                 // First sight of this channel: remember where it is instead of announcing its
@@ -133,10 +135,37 @@ class NewVideoWorker(
         if (touched) settings.savePending(queue)
     }
 
-    private fun mayPost(context: Context): Boolean {
+    /** One small request per channel: the channel's own upload feed. */
+    private fun fetchFeed(channelId: String): List<FeedVideo> {
+        val request = okhttp3.Request.Builder()
+            .url(NewVideoFeed.url(channelId))
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                    "Chrome/124.0.0.0 Mobile Safari/537.36",
+            )
+            .build()
+        return feedClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return emptyList()
+            val body = response.body?.string().orEmpty()
+            NewVideoFeed.parse(body)
+        }
+    }
+
+    private fun isMetered(context: Context): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return true
+        return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    private fun mayPost(context: Context, settings: NewVideoSettings): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return false
+        if (!settings.pauseInDnd) return true
         // Reading the filter needs no special access; a priority-only or silent mode counts as
         // Do Not Disturb, and we wait rather than break through it.
         return manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
@@ -206,8 +235,14 @@ class NewVideoWorker(
     companion object {
         const val CHANNEL_ID = "merotube_new_videos"
         const val GROUP = "merotube_new_videos_group"
-        private const val CHECK_BATCH = 50
-        private const val MAX_CONCURRENT_CHANNELS = 3
+        private const val MAX_CONCURRENT_CHANNELS = 4
+
+        private val feedClient by lazy {
+            AppNetwork.sharedOkHttp.newBuilder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+        }
         private const val MAX_PER_CHANNEL = 3
         private const val MAX_NOTIFY_PER_RUN = 8
 

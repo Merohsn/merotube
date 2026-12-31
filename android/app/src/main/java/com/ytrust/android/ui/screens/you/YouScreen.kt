@@ -2026,6 +2026,8 @@ private fun YouSettingsModalSheet(
                             mutableIntStateOf(notifySettings.intervalMinutes)
                         }
                         var checkRequested by remember { mutableStateOf(false) }
+                        var notifyWifiOnly by remember { mutableStateOf(notifySettings.wifiOnly) }
+                        var notifyPauseDnd by remember { mutableStateOf(notifySettings.pauseInDnd) }
                         val importedCount = remember { LocalSubscriptions.load(context).size }
                         val permissionLauncher = rememberLauncherForActivityResult(
                             ActivityResultContracts.RequestPermission(),
@@ -2119,13 +2121,69 @@ private fun YouSettingsModalSheet(
                             }
 
                             Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Wait for Wi-Fi",
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "Skip a check while the phone is on mobile data",
+                                        color = colors.textSecondary,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                Switch(
+                                    checked = notifyWifiOnly,
+                                    onCheckedChange = { on ->
+                                        notifyWifiOnly = on
+                                        notifySettings.wifiOnly = on
+                                    },
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Quiet during Do Not Disturb",
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "Hold them back and show them once it ends",
+                                        color = colors.textSecondary,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                Switch(
+                                    checked = notifyPauseDnd,
+                                    onCheckedChange = { on ->
+                                        notifyPauseDnd = on
+                                        notifySettings.pauseInDnd = on
+                                    },
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = when {
                                     importedCount == 0 ->
                                         "No imported channels yet. Import a list in the Subscriptions tab first."
                                     else ->
-                                        "Checked on this phone, without an account: $importedCount imported channels. " +
-                                            "The first check only notes where each channel is, so you hear about videos posted after it."
+                                        "Checked on this phone, without an account: $importedCount imported channels, each one a " +
+                                            "few kilobytes of YouTube's own upload feed. The first check only notes where each " +
+                                            "channel is, so you hear about videos posted after it."
                                 },
                                 color = colors.textSecondary,
                                 fontSize = 12.sp,
@@ -2140,8 +2198,8 @@ private fun YouSettingsModalSheet(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "A long list is checked in turns of 50 channels per run, so every channel is " +
-                                    "covered every few checks rather than all at once.",
+                                text = "Every check asks every imported channel once, four at a time, with a five " +
+                                    "second timeout, so a slow or dead channel never stalls the rest.",
                                 color = colors.textSecondary,
                                 fontSize = 12.sp,
                             )
