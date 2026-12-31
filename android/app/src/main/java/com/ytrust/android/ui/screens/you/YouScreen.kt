@@ -1,5 +1,15 @@
 package com.ytrust.android.ui.screens.you
 
+import com.ytrust.android.notifications.NewVideoSettings
+import com.ytrust.android.notifications.NewVideoScheduler
+import com.ytrust.android.data.LocalSubscriptions
+import androidx.core.content.ContextCompat
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -1334,6 +1344,7 @@ private fun YouSettingsModalSheet(
         "community" -> "SponsorBlock & DeArrow"
         "tv" -> "Connected TV"
         "diagnostics" -> "Health & Diagnostics"
+        "notify" -> "New videos"
         "about" -> "About"
         else -> "Settings"
     }
@@ -1426,6 +1437,16 @@ private fun YouSettingsModalSheet(
                             title = "Health & Diagnostics",
                             subtitle = "RAM, cache telemetry, checks & app logs",
                             onClick = { section = "diagnostics" },
+                        )
+                        SettingsCategoryRow(
+                            icon = Icons.Outlined.NotificationsActive,
+                            title = "New videos",
+                            subtitle = if (NewVideoSettings(context).enabled) {
+                                "On · checked every ${NewVideoSettings.label(NewVideoSettings(context).intervalMinutes)}"
+                            } else {
+                                "Off · tell me when an imported channel posts"
+                            },
+                            onClick = { section = "notify" },
                         )
                         SettingsCategoryRow(
                             icon = Icons.Outlined.Info,
@@ -1996,6 +2017,153 @@ private fun YouSettingsModalSheet(
                             subtitle = if (tvLinked) "Tap to unlink TV OAuth fallback" else "Activate youtube.com/activate for restricted stream fallback",
                             onClick = onTvLinkClick,
                         )
+                    }
+
+                    "notify" -> {
+                        val notifySettings = remember { NewVideoSettings(context) }
+                        var notifyEnabled by remember { mutableStateOf(notifySettings.enabled) }
+                        var notifyInterval by remember {
+                            mutableIntStateOf(notifySettings.intervalMinutes)
+                        }
+                        var checkRequested by remember { mutableStateOf(false) }
+                        val importedCount = remember { LocalSubscriptions.load(context).size }
+                        val permissionLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestPermission(),
+                        ) { }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Tell me about new videos",
+                                        color = colors.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = if (notifyEnabled) {
+                                            "On · checked every ${NewVideoSettings.label(notifyInterval)}"
+                                        } else {
+                                            "Off"
+                                        },
+                                        color = colors.textSecondary,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                Switch(
+                                    checked = notifyEnabled,
+                                    onCheckedChange = { enabled ->
+                                        notifyEnabled = enabled
+                                        notifySettings.enabled = enabled
+                                        if (enabled &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.POST_NOTIFICATIONS,
+                                            ) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            permissionLauncher.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS,
+                                            )
+                                        }
+                                        NewVideoScheduler.apply(context)
+                                    },
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "How often to check",
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                NewVideoSettings.INTERVALS.forEach { minutes ->
+                                    val selected = notifyInterval == minutes
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(
+                                                if (selected) colors.chipSelectedBg else colors.chipUnselectedBg,
+                                            )
+                                            .clickable {
+                                                notifyInterval = minutes
+                                                notifySettings.intervalMinutes = minutes
+                                                if (notifyEnabled) NewVideoScheduler.apply(context)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = NewVideoSettings.label(minutes),
+                                            color = if (selected) colors.chipSelectedText else colors.chipUnselectedText,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = when {
+                                    importedCount == 0 ->
+                                        "No imported channels yet. Import a list in the Subscriptions tab first."
+                                    else ->
+                                        "Checked on this phone, without an account: $importedCount imported channels. " +
+                                            "The first check only notes where each channel is, so you hear about videos posted after it."
+                                },
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Android runs the check in the background and may hold it back while the phone " +
+                                    "is idle or out of network, so a check can arrive late. Nothing is shown while " +
+                                    "Do Not Disturb is on; those videos arrive on the next check after it ends.",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "A long list is checked in turns of 50 channels per run, so every channel is " +
+                                    "covered every few checks rather than all at once.",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    NewVideoScheduler.checkNow(context)
+                                    checkRequested = true
+                                }) {
+                                    Text("Check now", fontSize = 13.sp)
+                                }
+                                if (checkRequested) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Check started",
+                                        color = colors.textSecondary,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     "diagnostics" -> {

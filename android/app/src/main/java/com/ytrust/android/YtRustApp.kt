@@ -14,6 +14,8 @@ import coil3.size.Precision
 import com.ytrust.android.data.AppNetwork
 import com.ytrust.android.data.YtRepository
 import com.ytrust.android.diag.AndroidDiagnostics
+import com.ytrust.android.notifications.NewVideoScheduler
+import com.ytrust.android.notifications.NewVideoWorker
 import com.ytrust.android.player.YtPlayerController
 import okio.Path.Companion.toOkioPath
 import java.io.File
@@ -31,6 +33,9 @@ class YtRustApp : Application(), SingletonImageLoader.Factory {
         AndroidDiagnostics.installHandlers(this)
         repository = YtRepository(this)
         repository.prewarmInBackground()
+        NewVideoWorker.ensureChannel(this)
+        // Re-arms the periodic check after an update or a restart; a no-op when it is off.
+        runCatching { NewVideoScheduler.apply(this) }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
