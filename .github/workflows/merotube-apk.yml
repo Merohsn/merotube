@@ -85,8 +85,28 @@ jobs:
 
       - name: Run the download sheet tests
         run: |
+          set -uo pipefail
           chmod +x android/gradlew
-          (cd android && ./gradlew :app:testReleaseUnitTest --no-daemon)
+          cd android
+          ran=""
+          for task in testReleaseUnitTest test testDebugUnitTest testReleaseHostTest; do
+            if ./gradlew ":app:$task" --no-daemon > /tmp/tests.log 2>&1; then
+              echo "tests passed (:app:$task)"
+              ran="$task"
+              break
+            fi
+            if grep -q "not found in project" /tmp/tests.log; then
+              echo ":app:$task does not exist here, trying the next name"
+              continue
+            fi
+            cat /tmp/tests.log
+            exit 1
+          done
+          if [ -z "$ran" ]; then
+            echo "No unit test task could be run; tasks containing 'test':"
+            ./gradlew :app:tasks --all 2>/dev/null | grep -i test | head -40
+            exit 1
+          fi
 
       - name: Build signed release APK
         env:
