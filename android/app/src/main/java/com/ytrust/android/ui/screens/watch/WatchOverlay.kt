@@ -87,6 +87,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ClosedCaptionOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FastForward
@@ -186,6 +187,7 @@ import com.ytrust.android.player.PlayerUiState
 import com.ytrust.android.player.YtPlayerController
 import com.ytrust.android.ui.components.ChannelAvatar
 import com.ytrust.android.ui.components.CommentRichText
+import com.ytrust.android.ui.components.DownloadSheet
 import com.ytrust.android.ui.components.FullBleedVideoCard
 import com.ytrust.android.ui.components.SimpleChip
 import com.ytrust.android.ui.components.YouTubeFilterChipRow
@@ -386,6 +388,7 @@ fun WatchPlayerOverlay(
     var showAiCutSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showBellMenu by remember { mutableStateOf(false) }
+    var showDownloadSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(showControls, state.isPlaying, isScrubbing) {
         if (showControls && state.isPlaying && !isScrubbing) {
@@ -1074,6 +1077,7 @@ fun WatchPlayerOverlay(
                                 onShowSettings = { showSettingsSheet = true },
                                 onShowAiCut = { showAiCutSheet = true },
                                 onShowQueue = { showQueueSheet = true },
+                                onShowDownload = { if (state.watchData != null) showDownloadSheet = true },
                                 onChannelClick = onChannelClick,
                                 onSaveToPlaylistClick = onSaveToPlaylistClick,
                                 onShareVideo = onShareVideo,
@@ -1186,6 +1190,7 @@ fun WatchPlayerOverlay(
                             onShowSettings = { showSettingsSheet = true },
                             onShowAiCut = { showAiCutSheet = true },
                             onShowQueue = { showQueueSheet = true },
+                            onShowDownload = { if (state.watchData != null) showDownloadSheet = true },
                             onChannelClick = onChannelClick,
                             onSaveToPlaylistClick = onSaveToPlaylistClick,
                             onShareVideo = onShareVideo,
@@ -1326,6 +1331,13 @@ fun WatchPlayerOverlay(
                 showTranscriptSheet = true
             },
             onDismiss = { showDescriptionSheet = false },
+        )
+    }
+
+    if (showDownloadSheet) {
+        DownloadSheet(
+            watch = state.watchData,
+            onDismiss = { showDownloadSheet = false },
         )
     }
 
@@ -1606,6 +1618,7 @@ private fun LazyListScope.watchMetadataSection(
     onChannelClick: (String) -> Unit,
     onSaveToPlaylistClick: (String) -> Unit,
     onShareVideo: (String, String) -> Unit,
+    onShowDownload: () -> Unit,
 ) {
     item(key = "watch_meta") {
         val colors = YtTheme.colors
@@ -1895,6 +1908,14 @@ private fun LazyListScope.watchMetadataSection(
                         onClick = { controller.toggleAutoCut() },
                     )
                 }
+            }
+
+            item(key = "download") {
+                ActionPill(
+                    icon = Icons.Filled.Download,
+                    label = "Download",
+                    onClick = onShowDownload,
+                )
             }
 
             item(key = "share") {
