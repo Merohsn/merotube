@@ -810,6 +810,7 @@ private fun HomeSourceChip(label: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MyChannelsHome(
     state: MyChannelsState,
