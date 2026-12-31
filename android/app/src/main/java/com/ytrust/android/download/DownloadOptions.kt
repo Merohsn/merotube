@@ -149,6 +149,15 @@ object DownloadOptions {
         return rows
     }
 
+    /** False means the sheet has to ask the engine for the streams before it can list anything. */
+    fun hasUsableStreams(
+        formats: List<VideoFormatLite>,
+        tracks: List<AudioTrackLite>,
+        audioUrl: String?,
+    ): Boolean =
+        videoOptions(formats, tracks, audioUrl).isNotEmpty() ||
+            audioOptions(tracks, audioUrl).isNotEmpty()
+
     private fun labelFor(format: VideoFormatLite): String =
         format.qualityLabel.ifBlank { if (format.height > 0) "${format.height}p" else "Video" }
 }

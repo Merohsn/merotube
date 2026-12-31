@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
@@ -29,8 +30,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +51,7 @@ import com.ytrust.android.download.DownloadService
 import com.ytrust.android.download.DownloadStatus
 import com.ytrust.android.download.DownloadTask
 import com.ytrust.android.download.VideoFormatLite
+import com.ytrust.android.YtRustApp
 import com.ytrust.android.ui.theme.YtTheme
 import uniffi.yt_core_ffi.AndroidWatchData
 
@@ -61,45 +67,39 @@ fun DownloadSheet(
     val tasks by DownloadRepository.tasks.collectAsState()
     val activeTask = watch?.let { w -> tasks.firstOrNull { it.id.startsWith("yt:${w.id}:") } }
 
-    val videos = watch?.let { w ->
-        DownloadOptions.videoOptions(
-            formats = w.videoFormats.map { format ->
-                VideoFormatLite(
-                    url = format.url,
-                    mime = format.mime,
-                    height = format.height.toInt(),
-                    fps = format.fps.toInt(),
-                    bitrate = format.bitrate.toLong(),
-                    contentLength = format.contentLength.toLong(),
-                    hasAudio = format.hasAudio,
-                    qualityLabel = format.qualityLabel,
-                )
-            },
-            tracks = w.audioTracks.map { track ->
-                AudioTrackLite(
-                    label = track.label,
-                    url = track.url,
-                    contentLength = track.contentLength.toLong(),
-                    isDefault = track.isDefault,
-                )
-            },
-            audioUrl = w.audioUrl,
+    val repository = remember(context) { (context.applicationContext as YtRustApp).repository }
+    var resolved by remember(watch?.id) { mutableStateOf<AndroidWatchData?>(null) }
+    var resolving by remember(watch?.id) {
+        mutableStateOf(
+            watch != null &&
+                !DownloadOptions.hasUsableStreams(watch.toFormatLites(), watch.toTrackLites(), watch.audioUrl),
         )
-    }.orEmpty()
+    }
+    var resolveError by remember(watch?.id) { mutableStateOf<String?>(null) }
+    var attempt by remember(watch?.id) { mutableStateOf(0) }
 
-    val audios = watch?.let { w ->
-        DownloadOptions.audioOptions(
-            tracks = w.audioTracks.map { track ->
-                AudioTrackLite(
-                    label = track.label,
-                    url = track.url,
-                    contentLength = track.contentLength.toLong(),
-                    isDefault = track.isDefault,
-                )
-            },
-            audioUrl = w.audioUrl,
-        )
-    }.orEmpty()
+    val source = resolved ?: watch
+    val videos = source?.let { DownloadOptions.videoOptions(it.toFormatLites(), it.toTrackLites(), it.audioUrl) }.orEmpty()
+    val audios = source?.let { DownloadOptions.audioOptions(it.toTrackLites(), it.audioUrl) }.orEmpty()
+
+    // A video he has only landed on has no streams resolved yet: fetch them here rather than
+    // making him start playback first.
+    LaunchedEffect(watch?.id, attempt) {
+        val current = watch ?: return@LaunchedEffect
+        if (resolved != null) return@LaunchedEffect
+        if (DownloadOptions.hasUsableStreams(current.toFormatLites(), current.toTrackLites(), current.audioUrl)) {
+            return@LaunchedEffect
+        }
+        resolving = true
+        resolveError = null
+        try {
+            resolved = repository.fetchWatch(current.id, allowWebViewPoToken = true)
+        } catch (error: Exception) {
+            resolveError = error.message ?: error.javaClass.simpleName
+        } finally {
+            resolving = false
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -134,11 +134,35 @@ fun DownloadSheet(
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
-                videos.isEmpty() && audios.isEmpty() -> Text(
-                    text = "This video has no downloadable stream yet. Start it playing, then open this sheet again.",
-                    color = colors.textSecondary,
-                    fontSize = 13.sp,
-                )
+                resolving -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.ytRed,
+                    )
+                    Text(
+                        text = "Finding the streams for this video...",
+                        color = colors.textSecondary,
+                        fontSize = 13.sp,
+                    )
+                }
+                videos.isEmpty() && audios.isEmpty() -> Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = resolveError?.let { "Could not read this video's streams: $it" }
+                            ?: "This video has no downloadable stream right now.",
+                        color = colors.textSecondary,
+                        fontSize = 13.sp,
+                    )
+                    TextButton(onClick = { attempt += 1 }) {
+                        Text("Try again", fontSize = 13.sp)
+                    }
+                }
                 else -> LazyColumn(
                     modifier = Modifier.heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -146,13 +170,13 @@ fun DownloadSheet(
                     if (videos.isNotEmpty()) {
                         item(key = "video_header") { SectionLabel("Video with sound") }
                         items(videos, key = { "v_${it.label}_${it.ext}" }) { option ->
-                            OptionRow(option) { startDownload(context, watch, option) }
+                            OptionRow(option) { startDownload(context, source ?: return@Column, option) }
                         }
                     }
                     if (audios.isNotEmpty()) {
                         item(key = "audio_header") { SectionLabel("Audio only") }
                         items(audios, key = { "a_${it.label}_${it.ext}_${it.url.takeLast(12)}" }) { option ->
-                            OptionRow(option) { startDownload(context, watch, option) }
+                            OptionRow(option) { startDownload(context, source ?: return@Column, option) }
                         }
                     }
                     item(key = "footer") {
@@ -336,4 +360,27 @@ private fun openDownload(context: Context, task: DownloadTask) {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
+}
+
+
+private fun AndroidWatchData.toFormatLites(): List<VideoFormatLite> = videoFormats.map { format ->
+    VideoFormatLite(
+        url = format.url,
+        mime = format.mime,
+        height = format.height.toInt(),
+        fps = format.fps.toInt(),
+        bitrate = format.bitrate.toLong(),
+        contentLength = format.contentLength.toLong(),
+        hasAudio = format.hasAudio,
+        qualityLabel = format.qualityLabel,
+    )
+}
+
+private fun AndroidWatchData.toTrackLites(): List<AudioTrackLite> = audioTracks.map { track ->
+    AudioTrackLite(
+        label = track.label,
+        url = track.url,
+        contentLength = track.contentLength.toLong(),
+        isDefault = track.isDefault,
+    )
 }

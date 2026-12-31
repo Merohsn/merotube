@@ -94,6 +94,27 @@ class DownloadOptionsTest {
     }
 
     @Test
+    fun aVideoThatWasOnlyLandedOnHasNoStreamsYetSoTheSheetMustResolveThem() {
+        val noStreams = DownloadOptions.hasUsableStreams(emptyList(), emptyList(), null)
+        val audioOnly = DownloadOptions.hasUsableStreams(emptyList(), listOf(audioTrack), audioTrack.url)
+        val silentVideoWithoutAudio = DownloadOptions.hasUsableStreams(
+            listOf(video("https://x/1080.mp4", height = 1080)),
+            emptyList(),
+            null,
+        )
+        val playable = DownloadOptions.hasUsableStreams(
+            listOf(video("https://x/1080.mp4", height = 1080)),
+            listOf(audioTrack),
+            audioTrack.url,
+        )
+
+        assertFalse("nothing resolved yet", noStreams)
+        assertFalse("a silent picture with nothing to join is not downloadable", silentVideoWithoutAudio)
+        assertTrue("audio alone is enough", audioOnly)
+        assertTrue("picture plus audio is enough", playable)
+    }
+
+    @Test
     fun everyAudioTrackIsListedOnce() {
         val tracks = listOf(
             audioTrack,
