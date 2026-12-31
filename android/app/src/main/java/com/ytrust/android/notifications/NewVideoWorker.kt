@@ -120,7 +120,7 @@ class NewVideoWorker(
                             title = video.title.ifBlank { "New video" },
                             channelName = channelName,
                             channelId = channel.id,
-                            thumbnailUrl = video.thumbnailUrl.takeIf { it.isNotBlank() },
+                            thumbnailUrl = "https://i.ytimg.com/vi/${video.id}/hqdefault.jpg",
                         ),
                     )
                     touched = true
