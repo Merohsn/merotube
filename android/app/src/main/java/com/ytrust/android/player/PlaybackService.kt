@@ -6,9 +6,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.ytrust.android.MainActivity
+import com.ytrust.android.R
 import com.ytrust.android.YtRustApp
 
 @OptIn(UnstableApi::class)
@@ -74,6 +76,13 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, forwarding)
             .setSessionActivity(sessionActivity)
             .build()
+
+        // Status bar and notification icon: the single-colour M silhouette, drawn by the system at 24dp.
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setSmallIcon(R.drawable.ic_stat_merotube)
+                .build()
+        )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
