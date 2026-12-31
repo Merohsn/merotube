@@ -38,7 +38,7 @@ data class DownloadTask(
     val userAgent: String,
     val expectedBytes: Long,
     val audioOnly: Boolean,
-    val status: DownloadStatus = RUNNING,
+    val status: DownloadStatus = DownloadStatus.RUNNING,
     val bytes: Long = 0L,
     val totalBytes: Long = 0L,
     val speedBytesPerSec: Long = 0L,

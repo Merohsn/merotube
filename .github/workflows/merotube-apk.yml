@@ -89,7 +89,7 @@ jobs:
           chmod +x android/gradlew
           cd android
           ran=""
-          for task in testReleaseUnitTest test testDebugUnitTest testReleaseHostTest; do
+          for task in test testReleaseUnitTest testDebugUnitTest; do
             if ./gradlew ":app:$task" --no-daemon > /tmp/tests.log 2>&1; then
               echo "tests passed (:app:$task)"
               ran="$task"
