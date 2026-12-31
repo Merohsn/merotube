@@ -129,7 +129,7 @@ fun DownloadSheet(
             }
 
             when {
-                watch == null -> Text(
+                source == null -> Text(
                     text = "Open a video first, then download it from here.",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
@@ -170,13 +170,13 @@ fun DownloadSheet(
                     if (videos.isNotEmpty()) {
                         item(key = "video_header") { SectionLabel("Video with sound") }
                         items(videos, key = { "v_${it.label}_${it.ext}" }) { option ->
-                            OptionRow(option) { startDownload(context, source ?: return@Column, option) }
+                            OptionRow(option) { startDownload(context, source!!, option) }
                         }
                     }
                     if (audios.isNotEmpty()) {
                         item(key = "audio_header") { SectionLabel("Audio only") }
                         items(audios, key = { "a_${it.label}_${it.ext}_${it.url.takeLast(12)}" }) { option ->
-                            OptionRow(option) { startDownload(context, source ?: return@Column, option) }
+                            OptionRow(option) { startDownload(context, source!!, option) }
                         }
                     }
                     item(key = "footer") {
