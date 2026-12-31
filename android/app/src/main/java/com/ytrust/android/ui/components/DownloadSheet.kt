@@ -205,6 +205,8 @@ private fun startDownload(context: Context, watch: AndroidWatchData, option: Dow
             mime = option.mime,
             url = option.url,
             audioUrl = option.audioUrl,
+            isHls = option.isHls,
+            audioIsHls = option.audioIsHls,
             userAgent = watch.userAgent,
             expectedBytes = option.sizeBytes,
             audioOnly = option.audioOnly,

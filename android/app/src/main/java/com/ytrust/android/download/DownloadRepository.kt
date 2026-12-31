@@ -35,6 +35,8 @@ data class DownloadTask(
     val mime: String,
     val url: String,
     val audioUrl: String?,
+    val isHls: Boolean,
+    val audioIsHls: Boolean,
     val userAgent: String,
     val expectedBytes: Long,
     val audioOnly: Boolean,
@@ -132,7 +134,7 @@ object DownloadRepository {
                 }
             }
 
-            fetch(task.url, task.userAgent, videoFile) { written ->
+            fetch(task.url, task.userAgent, task.isHls, videoFile) { written ->
                 done = written
                 report(done)
             }
@@ -141,7 +143,7 @@ object DownloadRepository {
             if (task.needsMux) {
                 val audioFile = File(workDir, "audio.m4a")
                 val videoBytes = done
-                fetch(task.audioUrl!!, task.userAgent, audioFile) { written ->
+                fetch(task.audioUrl!!, task.userAgent, task.audioIsHls, audioFile) { written ->
                     done = videoBytes + written
                     report(done)
                 }
@@ -179,7 +181,17 @@ object DownloadRepository {
         }
     }
 
-    private suspend fun fetch(url: String, userAgent: String, target: File, onProgress: (Long) -> Unit) {
+    private suspend fun fetch(
+        url: String,
+        userAgent: String,
+        isHls: Boolean,
+        target: File,
+        onProgress: (Long) -> Unit,
+    ) {
+        if (isHls) {
+            HlsDownloader.download(url, userAgent, target, onProgress)
+            return
+        }
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)

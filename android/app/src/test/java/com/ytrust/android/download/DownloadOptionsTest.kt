@@ -81,16 +81,19 @@ class DownloadOptionsTest {
     }
 
     @Test
-    fun segmentPlaylistsAreNeverOffered() {
+    fun playlistStreamsAreOfferedAndMarkedSoTheyAreSavedSegmentBySegment() {
         val formats = listOf(
-            video("https://x/master.m3u8", height = 1080),
-            video("https://x/manifest.mpd", height = 720),
+            video("https://x/1080.m3u8", height = 1080),
+            video("https://x/720.mpd", height = 720),
             video("https://x/480.mp4", height = 480),
         )
 
         val rows = DownloadOptions.videoOptions(formats, listOf(audioTrack), audioTrack.url)
 
-        assertEquals(listOf("480p"), rows.map { it.label })
+        assertEquals(listOf("1080p", "480p"), rows.map { it.label })
+        assertTrue("the m3u8 row is saved as a playlist", rows[0].isHls)
+        assertFalse("the plain mp4 row is a direct download", rows[1].isHls)
+        assertFalse(rows[0].audioIsHls)
     }
 
     @Test

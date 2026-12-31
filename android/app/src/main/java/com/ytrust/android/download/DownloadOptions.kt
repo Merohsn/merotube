@@ -4,8 +4,9 @@ package com.ytrust.android.download
  * The rows the download sheet shows, built from the streams the player already resolved.
  *
  * Kept free of Android and UniFFI types so the selection rules can be unit tested against the
- * two shapes YouTube returns: adaptive-only (every video stream silent, sound in a separate
- * track) and mixed (some streams already carry sound).
+ * shapes YouTube returns: adaptive-only (every video stream silent, sound in a separate track),
+ * streams that already carry sound, and playlists (m3u8), which this client is often given and
+ * which are saved by fetching their segments.
  */
 data class VideoFormatLite(
     val url: String,
@@ -37,6 +38,8 @@ data class DownloadOption(
 ) {
     val needsMux: Boolean get() = !audioOnly && audioUrl != null
     val sizeBytes: Long get() = videoBytes + if (needsMux) audioBytes else 0L
+    val isHls: Boolean get() = DownloadOptions.isManifest(url)
+    val audioIsHls: Boolean get() = audioUrl?.let { DownloadOptions.isManifest(it) } == true
 }
 
 object DownloadOptions {
@@ -47,20 +50,23 @@ object DownloadOptions {
         else -> "mp4"
     }
 
-    /** Segment playlists cannot be saved as a file; only direct streams can. */
-    fun isManifest(url: String): Boolean =
-        url.contains(".m3u8", ignoreCase = true) || url.contains(".mpd", ignoreCase = true)
+    /** A playlist is not a file; it has to be downloaded segment by segment. */
+    fun isManifest(url: String): Boolean = url.contains(".m3u8", ignoreCase = true)
+
+    /** A DASH manifest cannot be saved by this downloader, so those streams are not offered. */
+    private fun isUnsupported(url: String): Boolean = url.contains(".mpd", ignoreCase = true)
+
+    private fun isPlaylist(url: String): Boolean = url.contains(".m3u8", ignoreCase = true)
 
     private fun pickAudio(tracks: List<AudioTrackLite>, audioUrl: String?): AudioTrackLite? =
-        tracks.filter { it.url.isNotBlank() && !isManifest(it.url) }
+        tracks.filter { it.url.isNotBlank() && !isUnsupported(it.url) }
             .sortedByDescending { it.isDefault }
             .firstOrNull()
-            ?: audioUrl?.takeIf { it.isNotBlank() && !isManifest(it) }
-                ?.let { AudioTrackLite("Audio", it, 0L, true) }
+            ?: audioUrl?.takeIf { it.isNotBlank() }?.let { AudioTrackLite("Audio", it, 0L, true) }
 
     /**
-     * One row per height. A stream that already carries sound wins; otherwise the best MP4
-     * video-only stream at that height is offered and muxed with the audio track on the device.
+     * One row per height. A stream that already carries sound wins; otherwise the best stream at
+     * that height is offered and the audio is joined to it on the device.
      */
     fun videoOptions(
         formats: List<VideoFormatLite>,
@@ -68,15 +74,15 @@ object DownloadOptions {
         audioUrl: String?,
     ): List<DownloadOption> {
         val audio = pickAudio(tracks, audioUrl)
-        val usable = formats.filter { it.url.isNotBlank() && !isManifest(it.url) && it.height > 0 }
+        val usable = formats.filter { it.url.isNotBlank() && it.height > 0 && !isUnsupported(it.url) }
 
         val withSound = usable
             .filter { it.hasAudio }
             .groupBy { it.height }
             .mapNotNull { (_, group) -> group.maxByOrNull { it.bitrate } }
 
-        val silentMp4 = usable
-            .filter { !it.hasAudio && it.mime.startsWith("video/mp4") }
+        val silent = usable
+            .filter { !it.hasAudio && (it.mime.startsWith("video/mp4") || isPlaylist(it.url)) }
             .groupBy { it.height }
             .mapNotNull { (_, group) -> group.maxByOrNull { it.bitrate } }
 
@@ -84,7 +90,7 @@ object DownloadOptions {
         withSound.sortedByDescending { it.height }.forEach { format ->
             rows[format.height] = DownloadOption(
                 label = labelFor(format),
-                ext = extFor(format.mime),
+                ext = if (isPlaylist(format.url)) "mp4" else extFor(format.mime),
                 mime = format.mime,
                 url = format.url,
                 audioUrl = null,
@@ -94,11 +100,11 @@ object DownloadOptions {
             )
         }
         if (audio != null) {
-            silentMp4.sortedByDescending { it.height }.forEach { format ->
+            silent.sortedByDescending { it.height }.forEach { format ->
                 if (!rows.containsKey(format.height)) {
                     rows[format.height] = DownloadOption(
                         label = labelFor(format),
-                        ext = "mp4",
+                        ext = if (isPlaylist(format.url)) "mp4" else "mp4",
                         mime = "video/mp4",
                         url = format.url,
                         audioUrl = audio.url,
@@ -115,7 +121,7 @@ object DownloadOptions {
     fun audioOptions(tracks: List<AudioTrackLite>, audioUrl: String?): List<DownloadOption> {
         val rows = mutableListOf<DownloadOption>()
         tracks
-            .filter { it.url.isNotBlank() && !isManifest(it.url) }
+            .filter { it.url.isNotBlank() }
             .forEach { track ->
                 if (rows.none { it.url == track.url }) {
                     rows.add(
@@ -132,7 +138,7 @@ object DownloadOptions {
                     )
                 }
             }
-        if (rows.isEmpty() && !audioUrl.isNullOrBlank() && !isManifest(audioUrl)) {
+        if (rows.isEmpty() && !audioUrl.isNullOrBlank() && !isUnsupported(audioUrl)) {
             rows.add(
                 DownloadOption(
                     label = "Audio only",
