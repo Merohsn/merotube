@@ -1,0 +1,116 @@
+name: Build MeroTube APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: merotube-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: MeroTube arm64 release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Ensure Android NDK, Clang and OpenSSL headers
+        id: ndk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang pkg-config libssl-dev
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_HOME" ] || [ ! -d "$NDK_HOME" ]; then
+            NDK_HOME=$(ls -d "$SDK_ROOT/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$NDK_HOME" ] || [ ! -d "$NDK_HOME" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+            NDK_HOME="$SDK_ROOT/ndk/28.2.13676358"
+          fi
+          echo "ndk_home=$NDK_HOME" >> "$GITHUB_OUTPUT"
+
+      - name: Build Rust engine for arm64 and generate Kotlin bindings
+        run: |
+          set -euo pipefail
+          NDK_HOME="${{ steps.ndk.outputs.ndk_home }}"
+          TOOLCHAIN_BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYSROOT="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$SYSROOT"
+          CLANG="$TOOLCHAIN_BIN/aarch64-linux-android26-clang"
+
+          env \
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG" \
+            CC_aarch64_linux_android="$CLANG" \
+            AR_aarch64_linux_android="$TOOLCHAIN_BIN/llvm-ar" \
+            RANLIB_aarch64_linux_android="$TOOLCHAIN_BIN/llvm-ranlib" \
+            TARGET_CC="$CLANG" \
+            TARGET_AR="$TOOLCHAIN_BIN/llvm-ar" \
+            cargo build -p yt-core-ffi --lib --release --locked --target aarch64-linux-android
+
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libyt_core_ffi.so \
+             android/app/src/main/jniLibs/arm64-v8a/libyt_core_ffi.so
+
+          cargo build -p yt-core-ffi --lib --locked
+          mkdir -p android/app/src/main/java
+          cargo run -p yt-core-ffi --bin uniffi-bindgen --locked -- generate \
+            --library target/debug/libyt_core_ffi.so \
+            --language kotlin \
+            --out-dir android/app/src/main/java
+          test -f android/app/src/main/java/uniffi/yt_core_ffi/yt_core_ffi.kt
+
+      - name: Build signed release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/keystore/merotube-release.p12
+          ANDROID_KEYSTORE_PASSWORD: MeroTubeRelease2026
+          ANDROID_KEY_ALIAS: merotube
+          ANDROID_KEY_PASSWORD: MeroTubeRelease2026
+        run: |
+          set -euo pipefail
+          chmod +x android/gradlew
+          (cd android && ./gradlew :app:assembleRelease --no-daemon)
+          VER=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' android/app/build.gradle.kts | head -n 1)
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/MeroTube-${VER}-arm64.apk"
+          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+          ls -l dist
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: merotube-apk
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Attach the APK to the release when a tag is pushed
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt

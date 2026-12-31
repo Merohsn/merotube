@@ -2267,16 +2267,55 @@ private fun YouSettingsModalSheet(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("YT-Rust Android", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("MeroTube", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text("Version ${BuildConfig.VERSION_NAME}", color = colors.textSecondary, fontSize = 13.sp)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Native Jetpack Compose + Media3 ExoPlayer client powered by shared Rust InnerTube engine (yt-core via UniFFI), with SponsorBlock, DeArrow, Live Chat, PO Token minter, and AI Storytelling / Silence Auto-Cut.",
+                                    text = "Native Jetpack Compose + Media3 ExoPlayer client powered by the shared Rust InnerTube engine (yt-core via UniFFI), with SponsorBlock, DeArrow, Live Chat, PO Token minter, and AI Storytelling / Silence Auto-Cut.",
                                     color = colors.textSecondary,
                                     fontSize = 13.sp,
                                     lineHeight = 19.sp,
                                 )
                             }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.surfaceVariant)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Amr Hassan",
+                                    color = colors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "amrhassan23@yahoo.com",
+                                    color = colors.linkBlue,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.clickable {
+                                        AndroidUpdater.openUrl(context, "mailto:amrhassan23@yahoo.com")
+                                    },
+                                )
+                                Text(
+                                    text = "@AmrHassanESL",
+                                    color = colors.linkBlue,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.clickable {
+                                        AndroidUpdater.openUrl(context, "https://www.youtube.com/@AmrHassanESL")
+                                    },
+                                )
+                            }
+
+                            Text(
+                                text = "MeroTube is built on yt-rust by Genesfi and is licensed under the GNU General Public License v3.0. Source code: github.com/Merohsn/merotube",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                            )
 
                             Column(
                                 modifier = Modifier

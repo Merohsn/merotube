@@ -48,9 +48,9 @@ enum class InstallApkResult {
 }
 
 object AndroidUpdater {
-    const val RELEASES_URL = "https://github.com/Genesfi/yt-rust/releases"
-    private const val LATEST_API_URL = "https://api.github.com/repos/Genesfi/yt-rust/releases/latest"
-    private const val BETA_API_URL = "https://api.github.com/repos/Genesfi/yt-rust/releases/tags/beta"
+    const val RELEASES_URL = "https://github.com/Merohsn/merotube/releases"
+    private const val LATEST_API_URL = "https://api.github.com/repos/Merohsn/merotube/releases/latest"
+    private const val BETA_API_URL = "https://api.github.com/repos/Merohsn/merotube/releases/tags/beta"
 
     private val apkVersionRegex = Regex("""v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)""")
 
