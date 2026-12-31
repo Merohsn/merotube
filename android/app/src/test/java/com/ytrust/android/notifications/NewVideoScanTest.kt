@@ -19,14 +19,11 @@ class NewVideoScanTest {
         assertEquals(99, second.last())
         assertEquals(100, next2)
 
-        // Fourth turn starts at 150 and wraps to the top of the list.
+        // Fourth turn starts at 150, finishes the list and wraps to the top.
         val (fourth, next4) = NewVideoScan.window(total = 177, cursor = 150, batch = 50)
         assertEquals(50, fourth.size)
-        assertEquals(150, fourth.first())
-        assertEquals(23, fourth.last())
-        assertEquals(24, next4)
-        // Three turns cover 150 of the 177 positions; the fourth wraps to the top.
-        assertEquals(150, (first + second + fourth).distinct().size)
+        assertEquals((150 until 177).toList() + (0 until 23).toList(), fourth)
+        assertEquals(23, next4)
     }
 
     @Test
