@@ -15,6 +15,7 @@ import com.ytrust.android.data.AppNetwork
 import com.ytrust.android.data.YtRepository
 import com.ytrust.android.diag.AndroidDiagnostics
 import com.ytrust.android.notifications.NewVideoScheduler
+import com.ytrust.android.notifications.NewVideoSettings
 import com.ytrust.android.notifications.NewVideoWorker
 import com.ytrust.android.player.YtPlayerController
 import okio.Path.Companion.toOkioPath
@@ -33,9 +34,16 @@ class YtRustApp : Application(), SingletonImageLoader.Factory {
         AndroidDiagnostics.installHandlers(this)
         repository = YtRepository(this)
         repository.prewarmInBackground()
-        NewVideoWorker.ensureChannel(this)
-        // Re-arms the periodic check after an update or a restart; a no-op when it is off.
-        runCatching { NewVideoScheduler.apply(this) }
+        // The new-video check is off unless he turned it on, and even then it arms off the main
+        // thread: WorkManager opens its database on first use, which has no place in a cold start.
+        if (runCatching { NewVideoSettings(this).enabled }.getOrDefault(false)) {
+            Thread {
+                runCatching {
+                    NewVideoWorker.ensureChannel(this)
+                    NewVideoScheduler.apply(this)
+                }
+            }.start()
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

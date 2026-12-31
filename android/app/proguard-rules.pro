@@ -11,3 +11,8 @@
 # its feed URL and Atom parser intact.
 -keep class com.ytrust.android.notifications.** { *; }
 -keepclassmembers class com.ytrust.android.notifications.** { *; }
+
+# WorkManager: the worker is built by name and its implementation must survive shrinking.
+-keep class androidx.work.** { *; }
+-keep class androidx.startup.** { *; }
+-dontwarn androidx.work.**

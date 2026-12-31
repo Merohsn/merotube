@@ -2076,7 +2076,7 @@ private fun YouSettingsModalSheet(
                                                 Manifest.permission.POST_NOTIFICATIONS,
                                             )
                                         }
-                                        NewVideoScheduler.apply(context)
+                                        runCatching { NewVideoScheduler.apply(context) }
                                     },
                                 )
                             }
@@ -2106,7 +2106,9 @@ private fun YouSettingsModalSheet(
                                             .clickable {
                                                 notifyInterval = minutes
                                                 notifySettings.intervalMinutes = minutes
-                                                if (notifyEnabled) NewVideoScheduler.apply(context)
+                                                if (notifyEnabled) {
+                                                    runCatching { NewVideoScheduler.apply(context) }
+                                                }
                                             }
                                             .padding(horizontal = 14.dp, vertical = 8.dp),
                                     ) {
@@ -2207,7 +2209,7 @@ private fun YouSettingsModalSheet(
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = {
-                                    NewVideoScheduler.checkNow(context)
+                                    runCatching { NewVideoScheduler.checkNow(context) }
                                     checkRequested = true
                                 }) {
                                     Text("Check now", fontSize = 13.sp)
