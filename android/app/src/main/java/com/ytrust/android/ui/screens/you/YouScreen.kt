@@ -1,5 +1,7 @@
 package com.ytrust.android.ui.screens.you
 
+import com.ytrust.android.diag.CrashStore
+import com.ytrust.android.diag.CrashReport
 import com.ytrust.android.notifications.NewVideoSettings
 import com.ytrust.android.notifications.NewVideoScheduler
 import com.ytrust.android.data.LocalSubscriptions
@@ -1345,6 +1347,7 @@ private fun YouSettingsModalSheet(
         "tv" -> "Connected TV"
         "diagnostics" -> "Health & Diagnostics"
         "notify" -> "New videos"
+        "crashes" -> "Crash reports"
         "about" -> "About"
         else -> "Settings"
     }
@@ -2019,6 +2022,66 @@ private fun YouSettingsModalSheet(
                         )
                     }
 
+                    "crashes" -> {
+                        var reports by remember { mutableStateOf(CrashStore.reports(context)) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = "The last ${'$'}{reports.size} of the app's own crashes, kept on this phone. " +
+                                    "Nothing is sent anywhere; copy one to send it yourself.",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            if (reports.isEmpty()) {
+                                Text(
+                                    text = "No crashes recorded.",
+                                    color = colors.textSecondary,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                            reports.forEach { report ->
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                                    Text(
+                                        text = report.whenText,
+                                        color = colors.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "${'$'}{report.version} · ${'$'}{report.device}",
+                                        color = colors.textSecondary,
+                                        fontSize = 11.sp,
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = report.stack.lineSequence().take(4).joinToString("\n"),
+                                        color = colors.textSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 6,
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = { CrashStore.copy(context, report) }) {
+                                            Text("Copy", fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+                            }
+                            if (reports.isNotEmpty()) {
+                                TextButton(onClick = {
+                                    CrashStore.clear(context)
+                                    reports = emptyList()
+                                }) {
+                                    Text("Clear all", fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+
                     "notify" -> {
                         val notifySettings = remember { NewVideoSettings(context) }
                         var notifyEnabled by remember { mutableStateOf(notifySettings.enabled) }
@@ -2227,6 +2290,17 @@ private fun YouSettingsModalSheet(
                     }
 
                     "diagnostics" -> {
+                        val crashCount = remember { CrashStore.reports(context).size }
+                        TextButton(onClick = { section = "crashes" }) {
+                            Text(
+                                text = if (crashCount == 0) {
+                                    "Crash reports · none recorded"
+                                } else {
+                                    "Crash reports · $crashCount kept"
+                                },
+                                fontSize = 13.sp,
+                            )
+                        }
                         val snap = diagSnapshot
                         Column(
                             modifier = Modifier

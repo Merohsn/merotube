@@ -14,6 +14,7 @@ import coil3.size.Precision
 import com.ytrust.android.data.AppNetwork
 import com.ytrust.android.data.YtRepository
 import com.ytrust.android.diag.AndroidDiagnostics
+import com.ytrust.android.diag.CrashStore
 import com.ytrust.android.notifications.NewVideoScheduler
 import com.ytrust.android.notifications.NewVideoSettings
 import com.ytrust.android.notifications.NewVideoWorker
@@ -31,6 +32,7 @@ class YtRustApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashStore.install(this)
         AndroidDiagnostics.installHandlers(this)
         repository = YtRepository(this)
         repository.prewarmInBackground()
