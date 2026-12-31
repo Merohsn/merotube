@@ -1,5 +1,13 @@
 <div align="center">
 
+> **MeroTube** is a personal Android build forked from [Genesfi/yt-rust](https://github.com/Genesfi/yt-rust).
+> It keeps the upstream GPL-3.0 licence and credits; the Android app is published at
+> [Merohsn/merotube/releases](https://github.com/Merohsn/merotube/releases).
+
+</div>
+
+<div align="center">
+
 <img src="assets/logo.png" alt="yt-rust logo" width="84" />
 
 # yt-rust
