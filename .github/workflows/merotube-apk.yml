@@ -83,6 +83,11 @@ jobs:
             --out-dir android/app/src/main/java
           test -f android/app/src/main/java/uniffi/yt_core_ffi/yt_core_ffi.kt
 
+      - name: Run the download sheet tests
+        run: |
+          chmod +x android/gradlew
+          (cd android && ./gradlew :app:testReleaseUnitTest --no-daemon)
+
       - name: Build signed release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/keystore/merotube-release.p12

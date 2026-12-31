@@ -1,5 +1,6 @@
 package com.ytrust.android.ui.components
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,77 +38,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ytrust.android.download.AudioTrackLite
+import com.ytrust.android.download.DownloadOption
+import com.ytrust.android.download.DownloadOptions
 import com.ytrust.android.download.DownloadRepository
 import com.ytrust.android.download.DownloadService
 import com.ytrust.android.download.DownloadStatus
 import com.ytrust.android.download.DownloadTask
+import com.ytrust.android.download.VideoFormatLite
 import com.ytrust.android.ui.theme.YtTheme
 import uniffi.yt_core_ffi.AndroidWatchData
-
-private data class DownloadOption(
-    val label: String,
-    val ext: String,
-    val mime: String,
-    val url: String,
-    val sizeBytes: Long,
-    val audioOnly: Boolean,
-)
-
-private fun extFor(mime: String): String = when {
-    mime.contains("webm", ignoreCase = true) -> "webm"
-    mime.contains("3gpp", ignoreCase = true) -> "3gp"
-    mime.startsWith("audio") -> "m4a"
-    else -> "mp4"
-}
-
-private fun videoOptions(watch: AndroidWatchData): List<DownloadOption> =
-    watch.videoFormats
-        .filter { it.hasAudio && it.url.isNotBlank() && !it.mime.contains("mpegurl", ignoreCase = true) }
-        .groupBy { it.height.toInt() to extFor(it.mime) }
-        .mapNotNull { (_, group) -> group.maxByOrNull { it.bitrate } }
-        .sortedByDescending { it.height.toInt() }
-        .map { format ->
-            DownloadOption(
-                label = format.qualityLabel.ifBlank { "${format.height}p" },
-                ext = extFor(format.mime),
-                mime = format.mime,
-                url = format.url,
-                sizeBytes = format.contentLength.toLong(),
-                audioOnly = false,
-            )
-        }
-
-private fun audioOptions(watch: AndroidWatchData): List<DownloadOption> {
-    val list = mutableListOf<DownloadOption>()
-    watch.audioTracks
-        .filter { it.url.isNotBlank() }
-        .forEach { track ->
-            list.add(
-                DownloadOption(
-                    label = track.label.ifBlank { "Audio" },
-                    ext = "m4a",
-                    mime = "audio/mp4",
-                    url = track.url,
-                    sizeBytes = track.contentLength.toLong(),
-                    audioOnly = true,
-                ),
-            )
-        }
-    val primary = watch.audioUrl
-    if (!primary.isNullOrBlank() && list.none { it.url == primary }) {
-        list.add(
-            DownloadOption(
-                label = if (list.isEmpty()) "Audio only" else "Audio (default)",
-                ext = "m4a",
-                mime = "audio/mp4",
-                url = primary,
-                sizeBytes = 0L,
-                audioOnly = true,
-            ),
-        )
-    }
-    return list
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,6 +60,46 @@ fun DownloadSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val tasks by DownloadRepository.tasks.collectAsState()
     val activeTask = watch?.let { w -> tasks.firstOrNull { it.id.startsWith("yt:${w.id}:") } }
+
+    val videos = watch?.let { w ->
+        DownloadOptions.videoOptions(
+            formats = w.videoFormats.map { format ->
+                VideoFormatLite(
+                    url = format.url,
+                    mime = format.mime,
+                    height = format.height.toInt(),
+                    fps = format.fps.toInt(),
+                    bitrate = format.bitrate.toLong(),
+                    contentLength = format.contentLength.toLong(),
+                    hasAudio = format.hasAudio,
+                    qualityLabel = format.qualityLabel,
+                )
+            },
+            tracks = w.audioTracks.map { track ->
+                AudioTrackLite(
+                    label = track.label,
+                    url = track.url,
+                    contentLength = track.contentLength.toLong(),
+                    isDefault = track.isDefault,
+                )
+            },
+            audioUrl = w.audioUrl,
+        )
+    }.orEmpty()
+
+    val audios = watch?.let { w ->
+        DownloadOptions.audioOptions(
+            tracks = w.audioTracks.map { track ->
+                AudioTrackLite(
+                    label = track.label,
+                    url = track.url,
+                    contentLength = track.contentLength.toLong(),
+                    isDefault = track.isDefault,
+                )
+            },
+            audioUrl = w.audioUrl,
+        )
+    }.orEmpty()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -149,65 +128,48 @@ fun DownloadSheet(
                 DownloadProgressCard(task = activeTask)
             }
 
-            if (watch == null) {
-                Text(
+            when {
+                watch == null -> Text(
                     text = "Open a video first, then download it from here.",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
-                return@Column
-            }
-
-            val videos = videoOptions(watch)
-            val audios = audioOptions(watch)
-
-            if (videos.isEmpty() && audios.isEmpty()) {
-                Text(
-                    text = "This video has no downloadable stream yet. Try again once it starts playing.",
+                videos.isEmpty() && audios.isEmpty() -> Text(
+                    text = "This video has no downloadable stream yet. Start it playing, then open this sheet again.",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
-                return@Column
-            }
-
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (videos.isNotEmpty()) {
-                    item(key = "video_header") { SectionLabel("Video with sound") }
-                    items(videos, key = { "v_${it.label}_${it.ext}" }) { option ->
-                        OptionRow(option) {
-                            startDownload(context, watch, option)
+                else -> LazyColumn(
+                    modifier = Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (videos.isNotEmpty()) {
+                        item(key = "video_header") { SectionLabel("Video with sound") }
+                        items(videos, key = { "v_${it.label}_${it.ext}" }) { option ->
+                            OptionRow(option) { startDownload(context, watch, option) }
                         }
                     }
-                }
-                if (audios.isNotEmpty()) {
-                    item(key = "audio_header") { SectionLabel("Audio only") }
-                    items(audios, key = { "a_${it.label}_${it.ext}" }) { option ->
-                        OptionRow(option) {
-                            startDownload(context, watch, option)
+                    if (audios.isNotEmpty()) {
+                        item(key = "audio_header") { SectionLabel("Audio only") }
+                        items(audios, key = { "a_${it.label}_${it.ext}_${it.url.takeLast(12)}" }) { option ->
+                            OptionRow(option) { startDownload(context, watch, option) }
                         }
                     }
-                }
-                item(key = "footer") {
-                    Text(
-                        text = "Saved to Download/MeroTube on this phone.",
-                        color = colors.textSecondary,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
+                    item(key = "footer") {
+                        Text(
+                            text = "Saved to Download/MeroTube on this phone.",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private fun startDownload(
-    context: android.content.Context,
-    watch: AndroidWatchData,
-    option: DownloadOption,
-) {
+private fun startDownload(context: Context, watch: AndroidWatchData, option: DownloadOption) {
     val id = "yt:${watch.id}:${option.label}:${option.ext}"
     DownloadRepository.start(
         context,
@@ -218,6 +180,7 @@ private fun startDownload(
             ext = option.ext,
             mime = option.mime,
             url = option.url,
+            audioUrl = option.audioUrl,
             userAgent = watch.userAgent,
             expectedBytes = option.sizeBytes,
             audioOnly = option.audioOnly,
@@ -330,7 +293,7 @@ private fun DownloadProgressCard(task: DownloadTask) {
                 }
                 val line = buildString {
                     if (task.totalBytes > 0L) {
-                        append("${(fraction!! * 100).toInt()}% · ")
+                        append("${(task.bytes * 100L / task.totalBytes).toInt()}% · ")
                         append(DownloadRepository.formatBytes(task.bytes))
                         append(" of ")
                         append(DownloadRepository.formatBytes(task.totalBytes))
@@ -362,17 +325,14 @@ private fun DownloadProgressCard(task: DownloadTask) {
                 fontSize = 11.sp,
             )
         }
-        Spacer(Modifier.height(2.dp))
     }
 }
 
-private fun openDownload(context: android.content.Context, task: DownloadTask) {
-    val uri = task.contentUri?.let { Uri.parse(it) }
+private fun openDownload(context: Context, task: DownloadTask) {
+    val uri = task.contentUri?.let { Uri.parse(it) } ?: return
     val intent = Intent(Intent.ACTION_VIEW).apply {
-        if (uri != null) {
-            setDataAndType(uri, task.mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        setDataAndType(uri, task.mime)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
